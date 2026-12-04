@@ -1,0 +1,551 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bar Assistant — a Tambo-style generative UI POC</title>
+<style>
+  :root {
+    color-scheme: dark;
+    --bg: #0f1012;
+    --surface-1: #191919;
+    --surface-2: #222326;
+    --border: #2e3034;
+    --text-primary: #efefef;
+    --text-secondary: #9c9c9c;
+    --accent: #7c6cff;
+    --series-1: #338ced;
+    --series-2: #e76624;
+    --series-3: #00a888;
+    --good: #0aac23;
+    --warning: #fbb315;
+    --critical: #dc3c3d;
+    --grid: #2b2b2b;
+    --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; }
+  body {
+    background: var(--bg); color: var(--text-primary);
+    font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    display: grid; grid-template-rows: auto 1fr; overflow: hidden;
+  }
+  header {
+    display: flex; align-items: center; gap: 12px; padding: 12px 20px;
+    border-bottom: 1px solid var(--border); background: #131416;
+  }
+  .logo { width: 30px; height: 30px; border-radius: 8px; display: grid; place-items: center;
+    background: linear-gradient(135deg, #7c6cff, #00a888); font-weight: 800; }
+  header h1 { font-size: 16px; margin: 0; font-weight: 650; }
+  header .tag { font-size: 12px; color: var(--text-secondary); }
+  header .spacer { flex: 1; }
+  button { font: inherit; cursor: pointer; }
+  .ghost { background: transparent; border: 1px solid var(--border); color: var(--text-secondary);
+    border-radius: 8px; padding: 6px 12px; }
+  .ghost:hover { color: var(--text-primary); border-color: #4a4d52; }
+
+  main { display: grid; grid-template-columns: minmax(0, 1fr) 380px; min-height: 0; }
+  @media (max-width: 1000px) { main { grid-template-columns: 1fr; } aside { display: none; } }
+
+  /* ---------- chat ---------- */
+  .chat { display: grid; grid-template-rows: 1fr auto; min-height: 0; }
+  .thread { overflow-y: auto; padding: 24px clamp(16px, 4vw, 56px); scroll-behavior: smooth; }
+  .empty { max-width: 640px; margin: 8vh auto 0; text-align: center; color: var(--text-secondary); }
+  .empty h2 { color: var(--text-primary); font-size: 26px; margin: 0 0 8px; }
+  .msg { display: flex; gap: 12px; margin: 0 auto 20px; max-width: 880px; }
+  .msg .avatar { flex: none; width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center;
+    font-size: 13px; font-weight: 700; }
+  .msg.user { justify-content: flex-end; }
+  .msg.user .bubble { background: #2a2b46; border: 1px solid #3b3c66; border-radius: 14px 14px 4px 14px;
+    padding: 10px 14px; max-width: 70%; }
+  .msg.assistant .avatar { background: linear-gradient(135deg, #7c6cff, #00a888); }
+  .msg.assistant .body { flex: 1; min-width: 0; }
+  .msg.assistant .text { margin: 4px 0 10px; }
+  .toolcall { font: 12px var(--mono); color: var(--text-secondary); background: var(--surface-1);
+    border: 1px dashed var(--border); border-radius: 8px; padding: 6px 10px; margin-bottom: 10px;
+    display: inline-flex; gap: 8px; align-items: center; }
+  .toolcall b { color: #b9b0ff; font-weight: 600; }
+  .spinner { width: 10px; height: 10px; border-radius: 50%; border: 2px solid #555; border-top-color: var(--accent);
+    animation: spin .7s linear infinite; }
+  .done-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--good); }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .rendered { display: grid; gap: 12px; }
+  .cursor::after { content: "▍"; color: var(--accent); animation: blink 1s steps(1) infinite; }
+  @keyframes blink { 50% { opacity: 0; } }
+
+  /* ---------- input ---------- */
+  .composer { padding: 12px clamp(16px, 4vw, 56px) 18px; border-top: 1px solid var(--border); background: #121315; }
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 auto 10px; max-width: 880px; }
+  .chip { background: var(--surface-2); border: 1px solid var(--border); color: var(--text-primary);
+    border-radius: 999px; padding: 6px 12px; font-size: 13px; }
+  .chip:hover { border-color: var(--accent); }
+  form { display: flex; gap: 8px; max-width: 880px; margin: 0 auto; }
+  input[type=text] { flex: 1; background: var(--surface-1); border: 1px solid var(--border); color: var(--text-primary);
+    border-radius: 12px; padding: 12px 14px; font: inherit; outline: none; }
+  input[type=text]:focus { border-color: var(--accent); }
+  .send { background: var(--accent); color: white; border: 0; border-radius: 12px; padding: 0 18px; font-weight: 600; }
+  .send:disabled { opacity: .5; cursor: default; }
+
+  /* ---------- inspector ---------- */
+  aside { border-left: 1px solid var(--border); background: #131416; overflow-y: auto; padding: 16px; }
+  aside h3 { font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--text-secondary);
+    margin: 18px 0 8px; display: flex; align-items: center; gap: 8px; }
+  aside h3:first-child { margin-top: 0; }
+  .reg { border: 1px solid var(--border); border-radius: 10px; padding: 8px 10px; margin-bottom: 6px;
+    background: var(--surface-1); transition: border-color .2s, background .2s; }
+  .reg .n { font: 600 13px var(--mono); }
+  .reg .d { font-size: 12px; color: var(--text-secondary); }
+  .reg.active { border-color: var(--accent); background: #1f1d33; }
+  .reg.active .n::after { content: "  ← picked by agent"; color: #b9b0ff; font-weight: 400; }
+  pre.props { font: 11.5px/1.5 var(--mono); background: var(--surface-1); border: 1px solid var(--border);
+    border-radius: 10px; padding: 10px; margin: 0; max-height: 46vh; overflow: auto; white-space: pre-wrap; color: #cfd3da; }
+  .badge { font-size: 10px; padding: 2px 6px; border-radius: 6px; background: #2a2b46; color: #b9b0ff; text-transform: none; letter-spacing: 0; }
+  .badge.live { background: #3a2a12; color: var(--warning); }
+
+  /* ---------- generative components ---------- */
+  .card { background: var(--surface-1); border: 1px solid var(--border); border-radius: 14px; padding: 16px 18px; }
+  .card h4 { margin: 0 0 2px; font-size: 15px; font-weight: 650; }
+  .card .sub { color: var(--text-secondary); font-size: 12.5px; margin-bottom: 12px; }
+  .kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; }
+  .kpi { background: var(--surface-2); border-radius: 10px; padding: 12px 14px; }
+  .kpi .l { color: var(--text-secondary); font-size: 12.5px; }
+  .kpi .v { font-size: 30px; font-weight: 700; letter-spacing: -.02em; font-variant-numeric: tabular-nums; margin: 2px 0; }
+  .kpi .delta { font-size: 12.5px; color: var(--text-secondary); }
+  .kpi .delta.up { color: #4cd964; } .kpi .delta.down { color: #ff7b7b; }
+  svg text { fill: var(--text-secondary); font-size: 11.5px; font-family: inherit; }
+  svg .val { fill: var(--text-primary); font-variant-numeric: tabular-nums; }
+  .chart-wrap { position: relative; }
+  .tip { position: absolute; pointer-events: none; background: #0b0b0c; border: 1px solid #3a3a3a; border-radius: 8px;
+    padding: 6px 9px; font-size: 12px; white-space: nowrap; opacity: 0; transition: opacity .1s; z-index: 5; }
+  .tip .sw { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 6px; }
+  .legend { display: flex; gap: 14px; font-size: 12.5px; color: var(--text-secondary); margin-bottom: 6px; }
+  .legend span::before { content: ""; display: inline-block; width: 10px; height: 3px; border-radius: 2px;
+    background: var(--c); vertical-align: middle; margin-right: 6px; }
+  table { width: 100%; border-collapse: collapse; font-size: 13.5px; font-variant-numeric: tabular-nums; }
+  th { text-align: left; color: var(--text-secondary); font-weight: 500; font-size: 12px; padding: 6px 8px; border-bottom: 1px solid var(--border); }
+  td { padding: 8px; border-bottom: 1px solid #242424; }
+  tr:hover td { background: #1f2023; }
+  .r { text-align: right; }
+  .status { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; padding: 2px 8px; border-radius: 999px; }
+  .status.critical { background: #3a1515; color: #ff8a8a; }
+  .status.warning { background: #3a2c0c; color: var(--warning); }
+  .status.good { background: #10301a; color: #5fe07a; }
+  .meter { height: 6px; background: #2b2b2b; border-radius: 3px; overflow: hidden; width: 110px; display: inline-block; vertical-align: middle; }
+  .meter i { display: block; height: 100%; border-radius: 3px; }
+</style>
+</head>
+<body>
+<header>
+  <div class="logo">T</div>
+  <div>
+    <h1>Bar Assistant</h1>
+    <div class="tag">Tambo-style generative UI POC · runs 100% in the browser · demo data</div>
+  </div>
+  <div class="spacer"></div>
+  <button class="ghost" id="reset">New thread</button>
+</header>
+<main>
+  <section class="chat">
+    <div class="thread" id="thread">
+      <div class="empty" id="empty">
+        <h2>Ask about the bar's sales</h2>
+        <p>The agent reads your question, calls a data <b>tool</b>, picks a registered <b>component</b> and streams its <b>props</b>. Try a suggestion below, in English or Portuguese.</p>
+      </div>
+    </div>
+    <div class="composer">
+      <div class="chips" id="chips"></div>
+      <form id="form">
+        <input type="text" id="q" placeholder="e.g. How many beers sold yesterday?" autocomplete="off">
+        <button class="send" id="send">Send</button>
+      </form>
+    </div>
+  </section>
+  <aside>
+    <h3>Component registry <span class="badge">TamboProvider components</span></h3>
+    <div id="registry"></div>
+    <h3>Props stream <span class="badge" id="streamBadge">idle</span></h3>
+    <pre class="props" id="props">// The agent's chosen component and the
+// props it streams will appear here.</pre>
+  </aside>
+</main>
+
+<script>
+/* =========================================================================
+   1. DEMO DATA — deterministic per calendar day (seeded random)
+   ========================================================================= */
+function mulberry32(a){return function(){a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
+function seedOf(str){let h=2166136261;for(const c of str){h^=c.charCodeAt(0);h=Math.imul(h,16777619)}return h>>>0}
+
+const PRODUCTS = [
+  { name: "Heineken long neck", cat: "beer",  price: 14, pop: 9,   stock: 46,  min: 120 },
+  { name: "Brahma 600ml",       cat: "beer",  price: 16, pop: 7.5, stock: 210, min: 96  },
+  { name: "Draft pilsner 300ml",cat: "beer",  price: 9,  pop: 11,  stock: 380, min: 200 },
+  { name: "Stella Artois",      cat: "beer",  price: 15, pop: 5,   stock: 88,  min: 72  },
+  { name: "Craft IPA",          cat: "beer",  price: 24, pop: 2.6, stock: 18,  min: 36  },
+  { name: "Corona",             cat: "beer",  price: 15, pop: 3.4, stock: 130, min: 60  },
+  { name: "Caipirinha",         cat: "drink", price: 22, pop: 4,   stock: 64,  min: 40  },
+  { name: "Gin & tonic",        cat: "drink", price: 32, pop: 2.4, stock: 9,   min: 20  },
+  { name: "Soft drink",         cat: "drink", price: 7,  pop: 3,   stock: 140, min: 96  },
+  { name: "Water",              cat: "drink", price: 5,  pop: 2.5, stock: 75,  min: 96  },
+  { name: "Fries portion",      cat: "food",  price: 34, pop: 2.8, stock: 52,  min: 30  },
+  { name: "Pastel portion",     cat: "food",  price: 38, pop: 1.8, stock: 40,  min: 25  },
+];
+const HOURS = ["17h","18h","19h","20h","21h","22h","23h","00h","01h","02h"];
+const HOUR_CURVE = [0.25,0.5,0.8,1.0,1.25,1.4,1.3,1.0,0.6,0.25];
+const DAY_FACTOR = [0.7, 0.35, 0.5, 0.65, 0.85, 1.25, 1.4]; // Sun..Sat
+
+function dayKey(d){ return d.toISOString().slice(0,10); }
+function addDays(d,n){ const x=new Date(d); x.setDate(x.getDate()+n); return x; }
+const TODAY = new Date(); TODAY.setHours(12,0,0,0);
+
+const cache = {};
+function salesFor(date){ // -> {hours:[{product:units}], totals:{product:units}}
+  const k = dayKey(date); if (cache[k]) return cache[k];
+  const rnd = mulberry32(seedOf(k));
+  const f = DAY_FACTOR[date.getDay()];
+  const hours = HOUR_CURVE.map(w => {
+    const row = {};
+    PRODUCTS.forEach(p => row[p.name] = Math.max(0, Math.round(p.pop * w * f * (0.75 + 0.5*rnd()))));
+    return row;
+  });
+  const totals = {};
+  PRODUCTS.forEach(p => totals[p.name] = hours.reduce((s,h)=>s+h[p.name],0));
+  return cache[k] = { hours, totals };
+}
+const byName = Object.fromEntries(PRODUCTS.map(p=>[p.name,p]));
+const sum = a => a.reduce((s,x)=>s+x,0);
+function unitsOf(date, filter = ()=>true){ const t = salesFor(date).totals; return sum(PRODUCTS.filter(filter).map(p=>t[p.name])); }
+function revenueOf(date, filter = ()=>true){ const t = salesFor(date).totals; return sum(PRODUCTS.filter(filter).map(p=>t[p.name]*p.price)); }
+const isBeer = p => p.cat === "beer";
+
+const fmtInt = n => n.toLocaleString("en-US");
+const fmtBRL = n => "R$ " + n.toLocaleString("en-US", { maximumFractionDigits: 0 });
+const pct = (a,b) => b ? Math.round((a-b)/b*100) : 0;
+const dayName = d => d.toLocaleDateString("en-US", { weekday: "short", day: "2-digit", month: "short" });
+
+/* =========================================================================
+   2. COMPONENT RENDERERS — each receives (possibly partial) streamed props
+   ========================================================================= */
+function el(html){ const t=document.createElement("template"); t.innerHTML=html.trim(); return t.content.firstChild; }
+function esc(s){ return String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c])); }
+function niceMax(v){ if (v<=0) return 1; const p=Math.pow(10,Math.floor(Math.log10(v))); for (const m of [1,2,2.5,5,10]) if (m*p>=v) return m*p; return 10*p; }
+function attachTip(wrap){ const tip=el('<div class="tip"></div>'); wrap.appendChild(tip); return {
+  show(html,x,y){ tip.innerHTML=html; tip.style.opacity=1; const w=wrap.clientWidth; const tw=tip.offsetWidth;
+    tip.style.left=Math.min(Math.max(0,x+12), w-tw)+"px"; tip.style.top=(y-10)+"px"; },
+  hide(){ tip.style.opacity=0; } }; }
+
+function KpiGroup(p){
+  const items = p.items || [];
+  return el(`<div class="card">
+    <h4>${esc(p.title)}</h4>${p.subtitle?`<div class="sub">${esc(p.subtitle)}</div>`:'<div class="sub">&nbsp;</div>'}
+    <div class="kpis">${items.map(i=>{
+      const cls = i.deltaPct==null ? "" : i.deltaPct>=0 ? "up" : "down";
+      const arrow = i.deltaPct==null ? "" : i.deltaPct>=0 ? "▲" : "▼";
+      return `<div class="kpi"><div class="l">${esc(i.label)}</div><div class="v">${esc(i.value)}</div>
+        <div class="delta ${cls}">${i.deltaPct==null?"&nbsp;":`${arrow} ${Math.abs(i.deltaPct)}% <span style="color:var(--text-secondary)">${esc(i.deltaLabel||"")}</span>`}</div></div>`;
+    }).join("")}</div></div>`);
+}
+
+function BarChart(p){
+  const data = p.data || [];
+  const card = el(`<div class="card"><h4>${esc(p.title)}</h4><div class="sub">${esc(p.subtitle||" ")}</div><div class="chart-wrap"></div></div>`);
+  const wrap = card.querySelector(".chart-wrap");
+  const rowH = 30, labelW = 150, W = 640, padR = 70, H = Math.max(1,data.length)*rowH + 24;
+  const max = niceMax(Math.max(1, ...data.map(d=>d.value||0)));
+  const x = v => labelW + (W-labelW-padR) * (v/max);
+  let svg = `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="${esc(p.title)}">`;
+  for (let i=0;i<=4;i++){ const gx = x(max*i/4); svg += `<line x1="${gx}" x2="${gx}" y1="0" y2="${H-20}" stroke="var(--grid)"/><text x="${gx}" y="${H-4}" text-anchor="middle">${fmtInt(max*i/4)}</text>`; }
+  data.forEach((d,i)=>{
+    const y = i*rowH + 6, w = Math.max(2, x(d.value||0)-labelW), h = rowH-10;
+    svg += `<text x="${labelW-10}" y="${y+h/2+4}" text-anchor="end">${esc(d.label)}</text>
+      <path d="M${labelW},${y} h${w-4} a4,4 0 0 1 4,4 v${h-8} a4,4 0 0 1 -4,4 h-${w-4} z" fill="var(--series-1)"/>
+      <text class="val" x="${labelW+w+8}" y="${y+h/2+4}">${p.unit==="BRL"?fmtBRL(d.value||0):fmtInt(d.value||0)}</text>
+      <rect data-i="${i}" x="0" y="${i*rowH}" width="${W}" height="${rowH}" fill="transparent"/>`;
+  });
+  svg += `</svg>`;
+  wrap.innerHTML = svg;
+  const tip = attachTip(wrap);
+  wrap.querySelectorAll("rect[data-i]").forEach(r=>{
+    r.addEventListener("mousemove", e=>{ const d=data[+r.dataset.i]; const b=wrap.getBoundingClientRect();
+      tip.show(`<span class="sw" style="background:var(--series-1)"></span><b>${esc(d.label)}</b>: ${p.unit==="BRL"?fmtBRL(d.value):fmtInt(d.value)+" "+(p.unitLabel||"")}`, e.clientX-b.left, e.clientY-b.top); });
+    r.addEventListener("mouseleave", ()=>tip.hide());
+  });
+  return card;
+}
+
+function LineChart(p){
+  const series = (p.series || []).filter(s=>s && s.values);
+  const labels = p.xLabels || [];
+  const colors = ["var(--series-1)","var(--series-2)","var(--series-3)"];
+  const card = el(`<div class="card"><h4>${esc(p.title)}</h4><div class="sub">${esc(p.subtitle||" ")}</div>
+    ${series.length>1?`<div class="legend">${series.map((s,i)=>`<span style="--c:${colors[i]}">${esc(s.name)}</span>`).join("")}</div>`:""}
+    <div class="chart-wrap"></div></div>`);
+  const wrap = card.querySelector(".chart-wrap");
+  const W=640,H=240,L=58,R=110,T=10,B=26;
+  const n = Math.max(2, labels.length);
+  const max = niceMax(Math.max(1, ...series.flatMap(s=>s.values)));
+  const x = i => L + (W-L-R) * i/(n-1), y = v => T + (H-T-B) * (1 - v/max);
+  const fmt = v => p.unit==="BRL" ? fmtBRL(v) : fmtInt(v);
+  let svg = `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="${esc(p.title)}">`;
+  for (let i=0;i<=4;i++){ const v=max*i/4; svg+=`<line x1="${L}" x2="${W-R}" y1="${y(v)}" y2="${y(v)}" stroke="var(--grid)"/><text x="${L-8}" y="${y(v)+4}" text-anchor="end">${p.unit==="BRL"?(v>=1000?"R$ "+(v/1000)+"k":"R$ "+v):fmtInt(v)}</text>`; }
+  labels.forEach((lb,i)=>{ svg+=`<text x="${x(i)}" y="${H-6}" text-anchor="middle">${esc(lb)}</text>`; });
+  // end-of-line direct labels, pushed apart so they never overlap
+  const ends = series.map((s,si)=>({ si, y: y(s.values[s.values.length-1] ?? 0) })).sort((a,b)=>a.y-b.y);
+  for (let k=1;k<ends.length;k++) if (ends[k].y - ends[k-1].y < 15) ends[k].y = ends[k-1].y + 15;
+  const labelY = Object.fromEntries(ends.map(e=>[e.si, e.y]));
+  series.forEach((s,si)=>{
+    const pts = s.values.map((v,i)=>`${x(i)},${y(v)}`).join(" ");
+    svg += `<polyline points="${pts}" fill="none" stroke="${colors[si]}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" ${si>0?'stroke-dasharray="5 4"':''}/>`;
+    const li = s.values.length-1;
+    if (li>=0) svg += `<circle cx="${x(li)}" cy="${y(s.values[li])}" r="4" fill="${colors[si]}" stroke="var(--surface-1)" stroke-width="2"/>
+      <text class="val" x="${x(li)+10}" y="${labelY[si]+4}">${esc(s.name)}</text>`;
+  });
+  svg += `<line id="xh" x1="0" x2="0" y1="${T}" y2="${H-B}" stroke="#666" stroke-dasharray="3 3" opacity="0"/>
+    <rect id="hit" x="${L}" y="0" width="${W-L-R}" height="${H}" fill="transparent"/></svg>`;
+  wrap.innerHTML = svg;
+  const tip = attachTip(wrap), s = wrap.querySelector("svg"), xh = s.querySelector("#xh");
+  s.querySelector("#hit").addEventListener("mousemove", e=>{
+    const b = s.getBoundingClientRect(), sx = (e.clientX-b.left) * W / b.width;
+    const i = Math.max(0, Math.min(n-1, Math.round((sx-L)/((W-L-R)/(n-1)))));
+    xh.setAttribute("x1", x(i)); xh.setAttribute("x2", x(i)); xh.setAttribute("opacity", 1);
+    tip.show(`<b>${esc(labels[i])}</b><br>` + series.map((sr,si)=>`<span class="sw" style="background:${colors[si]}"></span>${esc(sr.name)}: ${fmt(sr.values[i]??0)}`).join("<br>"),
+      x(i)*b.width/W, e.clientY-b.top);
+  });
+  s.querySelector("#hit").addEventListener("mouseleave", ()=>{ tip.hide(); xh.setAttribute("opacity",0); });
+  return card;
+}
+
+function DataTable(p){
+  const cols = p.columns || [], rows = p.rows || [];
+  return el(`<div class="card"><h4>${esc(p.title)}</h4><div class="sub">${esc(p.subtitle||" ")}</div>
+    <table><thead><tr>${cols.map(c=>`<th class="${c.align==="right"?"r":""}">${esc(c.label)}</th>`).join("")}</tr></thead>
+    <tbody>${rows.map(r=>`<tr>${cols.map(c=>`<td class="${c.align==="right"?"r":""}">${esc(r[c.key])}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`);
+}
+
+function StockAlert(p){
+  const items = p.items || [];
+  const meta = { critical:["●","Critical","var(--critical)"], warning:["▲","Low","var(--warning)"], good:["✓","OK","var(--good)"] };
+  return el(`<div class="card"><h4>${esc(p.title)}</h4><div class="sub">${esc(p.subtitle||" ")}</div>
+    <table><thead><tr><th>Product</th><th class="r">In stock</th><th class="r">Minimum</th><th>Coverage</th><th>Status</th></tr></thead>
+    <tbody>${items.map(i=>{ const m = meta[i.status]||meta.good; const cov=Math.min(1,i.stock/i.min);
+      return `<tr><td>${esc(i.product)}</td><td class="r">${fmtInt(i.stock)}</td><td class="r">${fmtInt(i.min)}</td>
+      <td><span class="meter"><i style="width:${cov*100}%;background:${m[2]}"></i></span> <span style="color:var(--text-secondary);font-size:12px">${Math.round(cov*100)}%</span></td>
+      <td><span class="status ${i.status}">${m[0]} ${m[1]}</span></td></tr>`; }).join("")}</tbody></table></div>`);
+}
+
+/* =========================================================================
+   3. THE REGISTRY — same shape you pass to <TamboProvider components={...}>
+   ========================================================================= */
+const components = [
+  { name: "KpiGroup",   component: KpiGroup,   description: "Headline numbers (1–4 KPIs) with change vs a previous period.",
+    propsSchema: "{ title, subtitle?, items: [{ label, value, deltaPct?, deltaLabel? }] }" },
+  { name: "BarChart",   component: BarChart,   description: "Compare one measure across categories (products, payment methods).",
+    propsSchema: "{ title, subtitle?, unit, data: [{ label, value }] }" },
+  { name: "LineChart",  component: LineChart,  description: "A measure over time (hours, days). Up to 3 series.",
+    propsSchema: "{ title, subtitle?, unit, xLabels: string[], series: [{ name, values: number[] }] }" },
+  { name: "DataTable",  component: DataTable,  description: "Ranked or detailed rows with several columns.",
+    propsSchema: "{ title, subtitle?, columns: [{ key, label, align? }], rows: object[] }" },
+  { name: "StockAlert", component: StockAlert, description: "Inventory below minimum, with status per product.",
+    propsSchema: "{ title, subtitle?, items: [{ product, stock, min, status }] }" },
+];
+const registry = Object.fromEntries(components.map(c=>[c.name,c]));
+
+/* =========================================================================
+   4. THE "AGENT" — a scripted stand-in for the LLM. In real Tambo the model
+      reads the descriptions + schemas above and makes this choice itself.
+   ========================================================================= */
+const PT = /\b(ontem|quantas|quantos|cerveja|cervejas|vendas|vendid|estoque|semana|hora|horas|resumo|pagamento|como foi|faturamento|mais vendidos|acabando|dias)\b/i;
+const intents = [
+  { re: /(beer|cerveja|chop).*(yesterday|ontem)|(yesterday|ontem).*(beer|cerveja|chop)/i, run: beersYesterday },
+  { re: /(hour|hora|peak|pico|rush)/i, run: byHour },
+  { re: /(stock|estoque|inventory|low|acabando|reorder|repor)/i, run: lowStock },
+  { re: /(payment|pagamento|pix|card|cart[aã]o|cash|dinheiro)/i, run: payments },
+  { re: /(top|best|mais vendid|ranking|sell(ers|ing)?)/i, run: topProducts },
+  { re: /(week|semana|7 days|7 dias|last days|[uú]ltimos|revenue|faturamento|trend)/i, run: lastWeek },
+  { re: /(overview|summary|resumo|dashboard|how was|como foi|today|hoje)/i, run: overview },
+  { re: /(beer|cerveja|chop)/i, run: beersYesterday },
+];
+
+function beersYesterday(pt){
+  const y = addDays(TODAY,-1), y2 = addDays(TODAY,-2), lw = addDays(TODAY,-8);
+  const units = unitsOf(y,isBeer), rev = revenueOf(y,isBeer);
+  const beers = PRODUCTS.filter(isBeer).map(p=>({ label:p.name, value: salesFor(y).totals[p.name] })).sort((a,b)=>b.value-a.value);
+  return {
+    tool: { name: "getSales", args: { date: dayKey(y), category: "beer", groupBy: "product" } },
+    text: pt ? `Ontem (${dayName(y)}) foram vendidas **${fmtInt(units)} cervejas**. ${beers[0].label} liderou.`
+             : `Yesterday (${dayName(y)}) the bar sold **${fmtInt(units)} beers**. ${beers[0].label} led the way.`,
+    calls: [
+      { component: "KpiGroup", props: { title: "Beers sold yesterday", subtitle: dayName(y), items: [
+        { label: "Beers sold", value: fmtInt(units), deltaPct: pct(units, unitsOf(lw,isBeer)), deltaLabel: "vs same day last week" },
+        { label: "Beer revenue", value: fmtBRL(rev), deltaPct: pct(rev, revenueOf(lw,isBeer)), deltaLabel: "vs same day last week" },
+        { label: "Share of all items", value: Math.round(units/unitsOf(y)*100)+"%", deltaPct: null },
+      ]}},
+      { component: "BarChart", props: { title: "Beers by brand", subtitle: "Units sold yesterday", unit: "units", unitLabel: "units", data: beers } },
+    ],
+  };
+}
+function byHour(pt){
+  const y = addDays(TODAY,-1), lw = addDays(TODAY,-8);
+  const val = d => salesFor(d).hours.map(h => sum(PRODUCTS.map(p=>h[p.name]*p.price)));
+  const v = val(y), peak = v.indexOf(Math.max(...v));
+  return {
+    tool: { name: "getSales", args: { date: dayKey(y), compareTo: dayKey(lw), groupBy: "hour" } },
+    text: pt ? `O pico de ontem foi às **${HOURS[peak]}**, com ${fmtBRL(v[peak])} em vendas.`
+             : `Yesterday's peak was at **${HOURS[peak]}**, with ${fmtBRL(v[peak])} in sales.`,
+    calls: [{ component: "LineChart", props: { title: "Revenue by hour", subtitle: `${dayName(y)} vs same weekday last week`, unit: "BRL",
+      xLabels: HOURS, series: [ { name: "Yesterday", values: v }, { name: "Last week", values: val(lw) } ] } }],
+  };
+}
+function lastWeek(pt){
+  const days = Array.from({length:7},(_,i)=>addDays(TODAY,i-7));
+  const rev = days.map(d=>revenueOf(d)), tot = sum(rev);
+  return {
+    tool: { name: "getSales", args: { from: dayKey(days[0]), to: dayKey(days[6]), groupBy: "day" } },
+    text: pt ? `Nos últimos 7 dias o bar faturou **${fmtBRL(tot)}**. Sexta e sábado concentram a maior parte.`
+             : `Over the last 7 days the bar made **${fmtBRL(tot)}**. Friday and Saturday carry most of it.`,
+    calls: [
+      { component: "KpiGroup", props: { title: "Last 7 days", subtitle: `${dayName(days[0])} – ${dayName(days[6])}`, items: [
+        { label: "Revenue", value: fmtBRL(tot), deltaPct: null },
+        { label: "Items sold", value: fmtInt(sum(days.map(d=>unitsOf(d)))), deltaPct: null },
+        { label: "Avg per day", value: fmtBRL(Math.round(tot/7)), deltaPct: null } ]}},
+      { component: "LineChart", props: { title: "Revenue per day", subtitle: "All products", unit: "BRL",
+        xLabels: days.map(d=>d.toLocaleDateString("en-US",{weekday:"short"})), series: [{ name: "Revenue", values: rev }] } },
+    ],
+  };
+}
+function topProducts(pt){
+  const days = Array.from({length:7},(_,i)=>addDays(TODAY,i-7));
+  const rows = PRODUCTS.map(p=>{ const u=sum(days.map(d=>salesFor(d).totals[p.name])); return { p, u, r: u*p.price }; })
+    .sort((a,b)=>b.r-a.r).slice(0,6)
+    .map((x,i)=>({ rank: i+1, product: x.p.name, category: x.p.cat, units: fmtInt(x.u), revenue: fmtBRL(x.r) }));
+  return {
+    tool: { name: "getSales", args: { from: dayKey(days[0]), to: dayKey(days[6]), groupBy: "product", orderBy: "revenue", limit: 6 } },
+    text: pt ? `Estes são os 6 produtos que mais faturaram na semana.` : `Here are the 6 top products by revenue this week.`,
+    calls: [{ component: "DataTable", props: { title: "Top products — last 7 days", subtitle: "Ranked by revenue",
+      columns: [ {key:"rank",label:"#"}, {key:"product",label:"Product"}, {key:"category",label:"Category"},
+                 {key:"units",label:"Units",align:"right"}, {key:"revenue",label:"Revenue",align:"right"} ], rows } }],
+  };
+}
+function lowStock(pt){
+  const items = PRODUCTS.map(p=>({ product:p.name, stock:p.stock, min:p.min, r:p.stock/p.min }))
+    .filter(i=>i.r<1.1).sort((a,b)=>a.r-b.r)
+    .map(({r,...i})=>({ ...i, status: r<0.5 ? "critical" : "warning" }));
+  return {
+    tool: { name: "getStock", args: { belowMinimum: true } },
+    text: pt ? `**${items.filter(i=>i.status==="critical").length} itens** estão em nível crítico. Vale repor antes de sexta.`
+             : `**${items.filter(i=>i.status==="critical").length} items** are critical. Restock before Friday.`,
+    calls: [{ component: "StockAlert", props: { title: "Products below minimum stock", subtitle: "Current inventory vs reorder level", items } }],
+  };
+}
+function payments(pt){
+  const y = addDays(TODAY,-1), rev = revenueOf(y), rnd = mulberry32(seedOf("pay"+dayKey(y)));
+  const shares = [["PIX",.42],["Credit card",.28],["Debit card",.22],["Cash",.08]].map(([l,s])=>[l, s*(0.9+0.2*rnd())]);
+  const t = sum(shares.map(s=>s[1]));
+  const data = shares.map(([label,s])=>({ label, value: Math.round(rev*s/t) })).sort((a,b)=>b.value-a.value);
+  return {
+    tool: { name: "getPayments", args: { date: dayKey(y), groupBy: "method" } },
+    text: pt ? `PIX foi o meio de pagamento mais usado ontem.` : `PIX was yesterday's most used payment method.`,
+    calls: [{ component: "BarChart", props: { title: "Revenue by payment method", subtitle: dayName(y), unit: "BRL", data } }],
+  };
+}
+function overview(pt){
+  const y = addDays(TODAY,-1), lw = addDays(TODAY,-8);
+  const a = beersYesterday(pt), h = byHour(pt);
+  return {
+    tool: { name: "getSales", args: { date: dayKey(y), compareTo: dayKey(lw) } },
+    text: pt ? `Resumo de ontem: ${fmtBRL(revenueOf(y))} em vendas.` : `Yesterday in one view: ${fmtBRL(revenueOf(y))} in sales.`,
+    calls: [
+      { component: "KpiGroup", props: { title: "Yesterday at a glance", subtitle: dayName(y), items: [
+        { label: "Revenue", value: fmtBRL(revenueOf(y)), deltaPct: pct(revenueOf(y), revenueOf(lw)), deltaLabel: "vs last week" },
+        { label: "Items sold", value: fmtInt(unitsOf(y)), deltaPct: pct(unitsOf(y), unitsOf(lw)), deltaLabel: "vs last week" },
+        { label: "Beers", value: fmtInt(unitsOf(y,isBeer)), deltaPct: pct(unitsOf(y,isBeer), unitsOf(lw,isBeer)), deltaLabel: "vs last week" } ]}},
+      h.calls[0],
+    ],
+  };
+}
+
+function agent(question){
+  const pt = PT.test(question);
+  const hit = intents.find(i => i.re.test(question));
+  if (!hit) return { text: pt
+      ? "Não tenho um componente para isso ainda. Pergunte sobre cervejas vendidas, vendas por hora, últimos 7 dias, mais vendidos, estoque ou pagamentos."
+      : "I don't have a component for that yet. Try beers sold, sales by hour, the last 7 days, top products, low stock or payment methods.", calls: [] };
+  return hit.run(pt);
+}
+
+/* =========================================================================
+   5. STREAMING — props arrive piece by piece, the component re-renders
+   ========================================================================= */
+function snapshots(props){
+  const out = [], cur = {};
+  for (const [k,v] of Object.entries(props)){
+    if (Array.isArray(v)) { cur[k] = []; for (const item of v){ cur[k] = [...cur[k], item]; out.push(structuredClone(cur)); } }
+    else { cur[k] = v; out.push(structuredClone(cur)); }
+  }
+  return out;
+}
+const sleep = ms => new Promise(r=>setTimeout(r,ms));
+const $ = s => document.querySelector(s);
+const thread = $("#thread"), propsBox = $("#props"), badge = $("#streamBadge");
+let busy = false;
+
+function renderRegistry(active){
+  $("#registry").innerHTML = components.map(c=>`<div class="reg ${c.name===active?"active":""}">
+    <div class="n">${c.name}</div><div class="d">${esc(c.description)}</div></div>`).join("");
+}
+function md(s){ return esc(s).replace(/\*\*(.+?)\*\*/g,"<b>$1</b>"); }
+function scrollDown(){ thread.scrollTop = thread.scrollHeight; }
+
+async function ask(question){
+  if (busy || !question.trim()) return;
+  busy = true; $("#send").disabled = true;
+  $("#empty")?.remove();
+  thread.appendChild(el(`<div class="msg user"><div class="bubble">${esc(question)}</div></div>`));
+  const m = el(`<div class="msg assistant"><div class="avatar">T</div><div class="body"></div></div>`);
+  const body = m.querySelector(".body"); thread.appendChild(m); scrollDown();
+
+  const res = agent(question);
+  if (res.tool){
+    const tc = el(`<div class="toolcall"><span class="spinner"></span><span>tool · <b>${res.tool.name}</b>(${esc(JSON.stringify(res.tool.args))})</span></div>`);
+    body.appendChild(tc); scrollDown(); await sleep(700);
+    tc.querySelector(".spinner").className = "done-dot";
+  }
+  const text = el(`<div class="text cursor"></div>`); body.appendChild(text);
+  const words = res.text.split(" ");
+  for (let i=1;i<=words.length;i++){ text.innerHTML = md(words.slice(0,i).join(" ")); scrollDown(); await sleep(35); }
+  text.classList.remove("cursor");
+
+  const rendered = el(`<div class="rendered"></div>`); body.appendChild(rendered);
+  for (const call of res.calls){
+    renderRegistry(call.component);
+    badge.textContent = "streaming…"; badge.className = "badge live";
+    const slot = el(`<div></div>`); rendered.appendChild(slot);
+    for (const snap of snapshots(call.props)){
+      slot.replaceChildren(registry[call.component].component(snap));
+      propsBox.textContent = `// <${call.component} /> props\n` + JSON.stringify(snap, null, 2);
+      scrollDown(); await sleep(140);
+    }
+    badge.textContent = "complete"; badge.className = "badge";
+    await sleep(250);
+  }
+  busy = false; $("#send").disabled = false; $("#q").focus();
+}
+
+const SUGGESTIONS = [
+  "How many beers sold yesterday?",
+  "Show sales by hour",
+  "Revenue over the last 7 days",
+  "Top products this week",
+  "What is low in stock?",
+  "Quantas cervejas vendemos ontem?",
+];
+$("#chips").innerHTML = SUGGESTIONS.map(s=>`<button class="chip">${esc(s)}</button>`).join("");
+$("#chips").addEventListener("click", e=>{ if (e.target.classList.contains("chip")) ask(e.target.textContent); });
+$("#form").addEventListener("submit", e=>{ e.preventDefault(); const q=$("#q").value; $("#q").value=""; ask(q); });
+$("#reset").addEventListener("click", ()=>{ if (busy) return; thread.innerHTML = `<div class="empty" id="empty"><h2>New thread</h2><p>Ask something about the bar's sales.</p></div>`;
+  renderRegistry(null); propsBox.textContent = "// idle"; badge.textContent = "idle"; badge.className = "badge"; });
+renderRegistry(null);
+const q0 = new URLSearchParams(location.search).get("q"); if (q0) ask(q0);
+</script>
+</body>
+</html>

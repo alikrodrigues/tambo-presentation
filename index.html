@@ -1,0 +1,461 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tambo — Generative UI for React</title>
+<style>
+  :root {
+    color-scheme: dark;
+    --bg: #0d0e10;
+    --surface: #17181b;
+    --surface-2: #1f2024;
+    --border: #2c2e33;
+    --text: #f1f1f1;
+    --muted: #9ea0a6;
+    --accent: #8a7dff;
+    --accent-2: #00b894;
+    --warn: #fbb315;
+    --bad: #ff6b6b;
+    --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; overflow: hidden; }
+
+  .deck { position: fixed; inset: 0; }
+  .slide {
+    position: absolute; inset: 0; padding: 6vh 7vw 9vh; display: flex; flex-direction: column; justify-content: center;
+    opacity: 0; pointer-events: none; transform: translateX(30px); transition: opacity .35s ease, transform .35s ease;
+  }
+  .slide.active { opacity: 1; pointer-events: auto; transform: none; }
+  .slide.prev { transform: translateX(-30px); }
+  .slide::before { content: ""; position: absolute; inset: 0; z-index: -1;
+    background: radial-gradient(1000px 500px at 90% -10%, rgba(138,125,255,.12), transparent 60%),
+                radial-gradient(800px 400px at -10% 110%, rgba(0,184,148,.08), transparent 60%); }
+
+  .kicker { font: 600 clamp(12px,1.1vw,15px) var(--mono); letter-spacing: .12em; text-transform: uppercase; color: var(--accent); margin-bottom: 1.6vh; }
+  h1 { font-size: clamp(40px, 6.4vw, 96px); line-height: 1.02; margin: 0 0 2vh; letter-spacing: -.03em; }
+  h2 { font-size: clamp(30px, 3.6vw, 56px); line-height: 1.08; margin: 0 0 3vh; letter-spacing: -.02em; }
+  h3 { font-size: clamp(18px, 1.6vw, 24px); margin: 0 0 .8vh; }
+  p, li { font-size: clamp(16px, 1.55vw, 23px); line-height: 1.5; color: #d8d9dc; }
+  .lead { font-size: clamp(18px, 2vw, 30px); color: var(--muted); max-width: 60ch; }
+  .muted { color: var(--muted); }
+  .grad { background: linear-gradient(90deg, #a79cff, #00d1a8); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  ul { margin: 0; padding-left: 1.1em; } li { margin: .6vh 0; }
+  b, strong { color: var(--text); }
+  code { font-family: var(--mono); font-size: .9em; background: var(--surface-2); padding: .1em .35em; border-radius: 6px; color: #c9c2ff; }
+
+  .grid { display: grid; gap: 2vw; }
+  .g2 { grid-template-columns: 1fr 1fr; } .g3 { grid-template-columns: repeat(3, 1fr); } .g4 { grid-template-columns: repeat(4, 1fr); }
+  .card { background: var(--surface); border: 1px solid var(--border); border-radius: 18px; padding: 2.6vh 1.6vw; }
+  .card p { margin: 0; font-size: clamp(14px, 1.25vw, 19px); color: var(--muted); }
+  .icon { font-size: clamp(24px, 2.4vw, 36px); margin-bottom: 1vh; }
+
+  .stat .n { font-size: clamp(36px, 4.6vw, 72px); font-weight: 750; letter-spacing: -.03em; font-variant-numeric: tabular-nums; }
+  .stat .l { color: var(--muted); font-size: clamp(14px, 1.2vw, 18px); }
+
+  pre { margin: 0; background: #111215; border: 1px solid var(--border); border-radius: 14px; padding: 2.2vh 1.6vw;
+    font: clamp(12px, 1.1vw, 17px)/1.55 var(--mono); color: #d6d8de; overflow: auto; }
+  .k { color: #c792ea; } .s { color: #c3e88d; } .f { color: #82aaff; } .c { color: #6b7080; font-style: italic; } .t { color: #ffcb6b; }
+
+  /* timeline */
+  .timeline { position: relative; display: grid; grid-template-columns: repeat(5, 1fr); gap: 1.2vw; margin-top: 2vh; }
+  .timeline::before { content: ""; position: absolute; left: 0; right: 0; top: 14px; height: 2px;
+    background: linear-gradient(90deg, var(--accent), var(--accent-2) 60%, var(--bad)); }
+  .tl { position: relative; padding-top: 40px; }
+  .tl::before { content: ""; position: absolute; top: 6px; left: 0; width: 18px; height: 18px; border-radius: 50%;
+    background: var(--bg); border: 3px solid var(--c, var(--accent)); }
+  .tl .d { font: 600 clamp(13px,1.1vw,16px) var(--mono); color: var(--c, var(--accent)); }
+  .tl h3 { margin-top: .6vh; }
+  .tl p { font-size: clamp(13px, 1.1vw, 17px); color: var(--muted); margin: 0; }
+
+  /* flow diagram */
+  .flow { display: flex; align-items: stretch; gap: 0; margin-top: 2vh; }
+  .node { flex: 1; background: var(--surface); border: 1px solid var(--border); border-radius: 16px; padding: 2.2vh 1.2vw; }
+  .node .tag { font: 600 11px var(--mono); letter-spacing: .1em; color: var(--accent); text-transform: uppercase; }
+  .node h3 { margin: .6vh 0; }
+  .node p { font-size: clamp(13px, 1.05vw, 16px); color: var(--muted); margin: 0; }
+  .arrow { flex: none; width: 3.2vw; display: grid; place-items: center; color: var(--muted); font-size: clamp(18px,2vw,28px); }
+  .node.hl { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
+
+  .vs { display: grid; grid-template-columns: 1fr 1fr; gap: 2vw; align-items: stretch; }
+  .bubble { background: #2a2b46; border-radius: 14px 14px 4px 14px; padding: 1.2vh 1vw; display: inline-block; margin-bottom: 1.4vh; font-size: clamp(14px,1.2vw,18px); }
+  .wall { font-size: clamp(12px, 1vw, 15px); color: var(--muted); line-height: 1.6; }
+  .mini-kpi { display: flex; gap: 1vw; margin-bottom: 1.4vh; }
+  .mini-kpi div { flex: 1; background: var(--surface-2); border-radius: 10px; padding: 1vh .8vw; }
+  .mini-kpi b { display: block; font-size: clamp(20px, 2vw, 30px); }
+  .mini-kpi span { font-size: 12px; color: var(--muted); }
+  .bars div { height: 14px; border-radius: 0 4px 4px 0; background: #338ced; margin: 6px 0; }
+
+  table { width: 100%; border-collapse: collapse; font-size: clamp(14px, 1.2vw, 19px); }
+  th { text-align: left; color: var(--muted); font-weight: 500; padding: 1vh .8vw; border-bottom: 1px solid var(--border); }
+  td { padding: 1.2vh .8vw; border-bottom: 1px solid #222; }
+  td.y { color: #5fe07a; } td.n { color: #6b7080; } td.p { color: var(--warn); }
+
+  .demo-frame { flex: 1; min-height: 0; border: 1px solid var(--border); border-radius: 16px; overflow: hidden; background: #0f1012; }
+  .demo-frame iframe { width: 100%; height: 100%; border: 0; display: block; }
+
+  .pill { display: inline-block; font: 600 12px var(--mono); padding: 4px 10px; border-radius: 999px; background: #2a2b46; color: #c9c2ff; margin-right: 6px; }
+  .pill.red { background: #3a1515; color: #ff9a9a; }
+  .pill.green { background: #10301a; color: #6be487; }
+  .quote { border-left: 3px solid var(--accent); padding-left: 1.4vw; font-size: clamp(18px, 2vw, 30px); color: var(--text); max-width: 46ch; }
+
+  /* chrome */
+  .progress { position: fixed; left: 0; bottom: 0; height: 3px; background: linear-gradient(90deg, var(--accent), var(--accent-2)); transition: width .3s; z-index: 10; }
+  .counter { position: fixed; right: 2vw; bottom: 2.2vh; font: 12px var(--mono); color: var(--muted); z-index: 10; }
+  .brand { position: fixed; left: 2vw; bottom: 2.2vh; font: 12px var(--mono); color: var(--muted); z-index: 10; }
+  .notes { position: fixed; left: 0; right: 0; bottom: 0; max-height: 34vh; overflow: auto; background: rgba(10,10,12,.96);
+    border-top: 1px solid var(--border); padding: 2vh 4vw 4vh; font-size: 16px; line-height: 1.55; color: #e6e6e6; z-index: 20; display: none; }
+  .notes.show { display: block; }
+  .notes::before { content: "Speaker notes · N to hide"; display: block; font: 600 11px var(--mono); letter-spacing: .1em; color: var(--accent); margin-bottom: 8px; text-transform: uppercase; }
+  .slide aside { display: none; }
+  .help { position: fixed; top: 2vh; right: 2vw; font: 12px var(--mono); color: #55585f; z-index: 10; }
+</style>
+</head>
+<body>
+<div class="deck" id="deck">
+
+<!-- 1 · TITLE -->
+<section class="slide">
+  <div class="kicker">Tech talk · Generative UI</div>
+  <h1>Tambo<br><span class="grad">Build agents that speak your UI</span></h1>
+  <p class="lead">An open-source React toolkit where the AI answers with <b>your components</b>, not walls of text. What it is, how it works, a live demo, and why its cloud shut down.</p>
+  <aside>Welcome. About 15–20 minutes: what Tambo is, how it works, a live demo with bar sales data, the story of the company (including the Cloud shutdown announced in October 2026), and what we can take from it. Questions at the end.</aside>
+</section>
+
+<!-- 2 · AGENDA -->
+<section class="slide">
+  <div class="kicker">Agenda</div>
+  <h2>What we'll cover</h2>
+  <div class="grid g3">
+    <div class="card"><div class="icon">💡</div><h3>1 · The idea</h3><p>Generative UI and the problem it solves</p></div>
+    <div class="card"><div class="icon">⚙️</div><h3>2 · How Tambo works</h3><p>Components, schemas, tools, MCP, streaming</p></div>
+    <div class="card"><div class="icon">🍺</div><h3>3 · Live demo</h3><p>"How many beers sold yesterday?"</p></div>
+    <div class="card"><div class="icon">📅</div><h3>4 · The story</h3><p>From hackathon to 1.0 to shutdown</p></div>
+    <div class="card"><div class="icon">🔌</div><h3>5 · Why the Cloud shut down</h3><p>And what still works today</p></div>
+    <div class="card"><div class="icon">🧭</div><h3>6 · Takeaways</h3><p>Alternatives and what we can use</p></div>
+  </div>
+  <aside>Quick map of the talk. Spend no more than 20 seconds here.</aside>
+</section>
+
+<!-- 3 · PROBLEM -->
+<section class="slide">
+  <div class="kicker">The problem</div>
+  <h2>Chatbots answer in text. People think in screens.</h2>
+  <div class="vs">
+    <div class="card">
+      <div class="bubble">How many beers sold yesterday?</div>
+      <h3 class="muted">Classic chatbot</h3>
+      <p class="wall">Yesterday you sold 412 beers in total. Heineken long neck sold 98 units, Draft pilsner 300ml sold 121 units, Brahma 600ml sold 83 units, Stella Artois sold 52 units, Corona sold 37 units and Craft IPA sold 21 units. Compared with the same day last week this is an increase of 8%. Beer revenue was R$ 5,512, which is…</p>
+    </div>
+    <div class="card" style="border-color:var(--accent)">
+      <div class="bubble">How many beers sold yesterday?</div>
+      <h3 style="color:#c9c2ff">Generative UI</h3>
+      <div class="mini-kpi"><div><b>412</b><span>beers · ▲ 8%</span></div><div><b>R$ 5.5k</b><span>beer revenue</span></div></div>
+      <div class="bars"><div style="width:90%"></div><div style="width:74%"></div><div style="width:62%"></div><div style="width:40%"></div><div style="width:28%"></div></div>
+    </div>
+  </div>
+  <aside>Same question, two answers. On the left you have to read and do the math in your head. On the right the answer is a KPI and a chart, built from components we already have. That's the whole idea of generative UI: the model chooses which UI to show and fills in its data.</aside>
+</section>
+
+<!-- 4 · WHAT IS GEN UI -->
+<section class="slide">
+  <div class="kicker">The idea</div>
+  <h2>Generative UI = the agent picks the component<br>and fills in the props</h2>
+  <div class="grid g3">
+    <div class="card"><div class="icon">🧩</div><h3>You register</h3><p>Your existing React components, each with a <b>description</b> and a <b>schema</b> for its props (Zod).</p></div>
+    <div class="card"><div class="icon">🤖</div><h3>The model decides</h3><p>Which component answers the question, and what data goes in. It never writes the JSX: it only chooses and fills.</p></div>
+    <div class="card"><div class="icon">⚡</div><h3>Props stream in</h3><p>The component renders while the model is still generating, so the UI appears progressively.</p></div>
+  </div>
+  <p class="muted" style="margin-top:3vh">The design system stays yours: brand, accessibility and testing don't change. The AI is limited to what you allow.</p>
+  <aside>The important point: the model doesn't generate arbitrary HTML. It can only use components you registered, with props validated by a schema. That makes it safe and on-brand. It works like tool calling, except the "tool" is a component.</aside>
+</section>
+
+<!-- 5 · WHAT IS TAMBO -->
+<section class="slide">
+  <div class="kicker">Meet Tambo</div>
+  <h2>Tambo in one slide</h2>
+  <div class="grid g2" style="align-items:start">
+    <ul>
+      <li><b>Open source</b> generative UI toolkit for <b>React</b> (MIT)</li>
+      <li>npm package <code>@tambo-ai/react</code> + a backend that runs the agent</li>
+      <li>Backend handles <b>threads, agent execution, auth and state</b></li>
+      <li>Bring your own LLM: OpenAI, Anthropic, Gemini, Mistral…</li>
+      <li>Supports <b>MCP</b> servers (tools, prompts, elicitations, sampling)</li>
+      <li>Ready-made component library at <code>ui.tambo.co</code></li>
+      <li>Start with <code>npm create tambo-app my-app</code></li>
+    </ul>
+    <div class="grid g2">
+      <div class="card stat"><div class="n">11.2k</div><div class="l">GitHub stars</div></div>
+      <div class="card stat"><div class="n">579</div><div class="l">forks</div></div>
+      <div class="card stat"><div class="n">500k+</div><div class="l">user messages processed (Feb 2026)</div></div>
+      <div class="card stat"><div class="n">5.5k</div><div class="l">commits</div></div>
+    </div>
+  </div>
+  <p class="muted" style="margin-top:2vh;font-size:clamp(13px,1vw,15px)">Users named at the 1.0 launch: teams at Zapier, Rocket Money and Solink. Repo numbers from github.com/tambo-ai/tambo, Dec 2026.</p>
+  <aside>Tambo is two pieces: the React SDK and a backend. For most of its life the backend was offered as Tambo Cloud, a hosted service. You could also self-host it with Docker. Remember that split: it's key to the shutdown story.</aside>
+</section>
+
+<!-- 6 · HOW IT WORKS -->
+<section class="slide">
+  <div class="kicker">How it works</div>
+  <h2>One question, end to end</h2>
+  <div class="flow">
+    <div class="node"><div class="tag">1 · user</div><h3>Asks</h3><p>"How many beers sold yesterday?"</p></div>
+    <div class="arrow">→</div>
+    <div class="node"><div class="tag">2 · react sdk</div><h3>TamboProvider</h3><p>Sends the message plus the registry: component names, descriptions, schemas, tools.</p></div>
+    <div class="arrow">→</div>
+    <div class="node hl"><div class="tag">3 · agent + llm</div><h3>Decides</h3><p>Calls a tool <code>getSales()</code> for data, then picks <code>BarChart</code>.</p></div>
+    <div class="arrow">→</div>
+    <div class="node"><div class="tag">4 · stream</div><h3>Props flow</h3><p><code>{ title, data: [...] }</code> arrives piece by piece.</p></div>
+    <div class="arrow">→</div>
+    <div class="node"><div class="tag">5 · browser</div><h3>Renders</h3><p>Your real component appears in the thread.</p></div>
+  </div>
+  <p class="muted" style="margin-top:3vh">Tools can run <b>in the browser</b> (call your own API with the user's session) or come from <b>MCP servers</b>.</p>
+  <aside>Walk the boxes left to right. Point out step 3: the model does two things, it fetches data through a tool and it chooses a component. Tools in Tambo can run in the browser, which means they can call our existing API with the user's own token. No new backend needed for data.</aside>
+</section>
+
+<!-- 7 · CONCEPTS -->
+<section class="slide">
+  <div class="kicker">Core concepts</div>
+  <h2>Five building blocks</h2>
+  <div class="grid g3">
+    <div class="card"><h3>🧩 Generative components</h3><p>Rendered once in reply to a message: a chart, a summary, a table.</p></div>
+    <div class="card"><h3>📌 Interactable components</h3><p>Live on the page and get updated by ID across messages: a cart, a task board, a form. <code>withTamboInteractable()</code></p></div>
+    <div class="card"><h3>🛠 Tools</h3><p>Functions the agent can call, with Zod <code>inputSchema</code> / <code>outputSchema</code>. Run in the browser.</p></div>
+    <div class="card"><h3>🔌 MCP</h3><p>Connect MCP servers. Their tools, prompts and resources become available to the agent.</p></div>
+    <div class="card"><h3>🧠 Context helpers</h3><p>Pass app state (current page, selected store, user) so answers fit the moment.</p></div>
+    <div class="card"><h3>💬 Suggestions</h3><p><code>useTamboSuggestions()</code> returns clickable follow-up prompts.</p></div>
+  </div>
+  <aside>The two most important: generative components (one-shot, like our demo charts) and interactable components (things that stay on screen and the AI edits, like "add two more beers to the order"). Tools are how it reaches our data.</aside>
+</section>
+
+<!-- 8 · CODE: REGISTER -->
+<section class="slide">
+  <div class="kicker">Code · 1/2</div>
+  <h2>Register a component</h2>
+  <pre><span class="k">import</span> { z } <span class="k">from</span> <span class="s">"zod"</span>;
+<span class="k">import type</span> { <span class="t">TamboComponent</span> } <span class="k">from</span> <span class="s">"@tambo-ai/react"</span>;
+<span class="k">import</span> { <span class="t">BarChart</span> } <span class="k">from</span> <span class="s">"@/components/bar-chart"</span>;   <span class="c">// an existing component</span>
+
+<span class="k">export const</span> components: <span class="t">TamboComponent</span>[] = [
+  {
+    name: <span class="s">"BarChart"</span>,
+    description: <span class="s">"Compare one measure across categories, e.g. units per beer brand."</span>,
+    component: <span class="t">BarChart</span>,
+    propsSchema: z.<span class="f">object</span>({
+      title: z.<span class="f">string</span>(),
+      unit: z.<span class="f">enum</span>([<span class="s">"units"</span>, <span class="s">"BRL"</span>]),
+      data: z.<span class="f">array</span>(z.<span class="f">object</span>({ label: z.<span class="f">string</span>(), value: z.<span class="f">number</span>() })),
+    }),
+  },
+];</pre>
+  <p class="muted" style="margin-top:2vh">The <b>description</b> is the prompt. The <b>schema</b> is the contract. Write both for the model, not for humans.</p>
+  <aside>This is all it takes to expose a component. The description is what the model reads to decide when to use it, so it deserves real care. The schema validates what the model sends back.</aside>
+</section>
+
+<!-- 9 · CODE: PROVIDER -->
+<section class="slide">
+  <div class="kicker">Code · 2/2</div>
+  <h2>Provider, a tool, and the chat</h2>
+  <div class="grid g2">
+<pre><span class="k">const</span> tools = [{
+  name: <span class="s">"getSales"</span>,
+  description: <span class="s">"Sales for a date, by product"</span>,
+  tool: (args) =&gt; api.<span class="f">get</span>(<span class="s">"/sales"</span>, args),
+  inputSchema: z.<span class="f">object</span>({
+    date: z.<span class="f">string</span>(),
+    category: z.<span class="f">string</span>().<span class="f">optional</span>(),
+  }),
+  outputSchema: SalesSchema,
+}];
+
+&lt;<span class="t">TamboProvider</span>
+  apiKey={key}
+  userToken={session.token}
+  components={components}
+  tools={tools}
+&gt;
+  &lt;<span class="t">Chat</span> /&gt;
+&lt;/<span class="t">TamboProvider</span>&gt;</pre>
+<pre><span class="k">function</span> <span class="f">Chat</span>() {
+  <span class="k">const</span> { messages } = <span class="f">useTambo</span>();
+  <span class="k">const</span> { value, setValue, submit, isPending }
+    = <span class="f">useTamboThreadInput</span>();
+
+  <span class="k">return</span> (&lt;&gt;
+    {messages.<span class="f">map</span>((m) =&gt; (
+      &lt;<span class="t">div</span> key={m.id}&gt;
+        {<span class="c">/* text parts */</span>}
+        {m.renderedComponent}  <span class="c">{/* ← the magic */}</span>
+      &lt;/<span class="t">div</span>&gt;
+    ))}
+    &lt;<span class="t">input</span> value={value}
+      onChange={(e) =&gt; <span class="f">setValue</span>(e.target.value)} /&gt;
+    &lt;<span class="t">button</span> onClick={() =&gt; <span class="f">submit</span>()}
+      disabled={isPending}&gt;Send&lt;/<span class="t">button</span>&gt;
+  &lt;/&gt;);
+}</pre>
+  </div>
+  <aside>Left: one tool and the provider. Right: the whole chat UI. The key line is m.renderedComponent: Tambo hands you the already-rendered component with the streamed props. Shapes follow the README and docs for @tambo-ai/react 1.x; check the docs for exact names if you build on it.</aside>
+</section>
+
+<!-- 10 · DEMO -->
+<section class="slide" data-demo>
+  <div class="kicker">Live demo · click inside, then type · <a href="demo.html" target="_blank" style="color:var(--accent)">open full screen ↗</a></div>
+  <div class="demo-frame"><iframe data-src="demo.html" title="Bar Assistant demo"></iframe></div>
+  <aside>Ask: "How many beers sold yesterday?" — point at the tool call, then the KPI and bar chart, and the right panel: which component was picked and the props streaming. Then "Show sales by hour" (line chart), "What is low in stock?" (status table), and a Portuguese one: "Quantas cervejas vendemos ontem?". Note: this POC runs fully in the browser with demo data and a scripted agent in place of the LLM, because Tambo Cloud no longer answers. The registry, tool call and props streaming follow the same shape as Tambo. To leave the demo, click outside the frame and press →.</aside>
+</section>
+
+<!-- 11 · DEMO EXPLAINED -->
+<section class="slide">
+  <div class="kicker">What you just saw</div>
+  <h2>Demo ↔ Tambo, piece by piece</h2>
+  <table>
+    <tr><th>In the demo</th><th>In real Tambo</th></tr>
+    <tr><td>Registry panel on the right</td><td><code>components</code> prop of <code>TamboProvider</code></td></tr>
+    <tr><td><code>tool · getSales(...)</code> line</td><td>A tool with Zod <code>inputSchema</code>, run in the browser</td></tr>
+    <tr><td>Scripted intent matcher</td><td>The LLM reading descriptions + schemas</td></tr>
+    <tr><td>"Props stream" JSON</td><td>Props streaming while the model generates</td></tr>
+    <tr><td>Chart inside the message</td><td><code>message.renderedComponent</code></td></tr>
+  </table>
+  <aside>Be upfront: the demo swaps the LLM for a scripted matcher so it works offline and the cloud isn't needed. Everything else is the same idea. In production you'd point the provider at a self-hosted Tambo backend with your own LLM key.</aside>
+</section>
+
+<!-- 12 · TIMELINE -->
+<section class="slide">
+  <div class="kicker">The story</div>
+  <h2>From hackathon to shutdown</h2>
+  <div class="timeline">
+    <div class="tl"><div class="d">~2024</div><h3>Hackathon</h3><p>Michael Magan and Michael Milstead meet. v0: a tiny library that turned React components into tool definitions.</p></div>
+    <div class="tl" style="--c:#a79cff"><div class="d">2024–2025</div><h3>Grows up</h3><p>Becomes an agent + React SDK + component library, with Tambo Cloud as the hosted backend.</p></div>
+    <div class="tl" style="--c:var(--accent-2)"><div class="d">Feb 10, 2026</div><h3>Tambo 1.0</h3><p>"Stable, production-ready." SOC 2 + HIPAA claims. 8k+ stars, 500k+ messages.</p></div>
+    <div class="tl" style="--c:var(--warn)"><div class="d">Oct 1, 2026</div><h3>Shutdown announced</h3><p>Blog post: "Why are we shutting down?" Signups closed.</p></div>
+    <div class="tl" style="--c:var(--bad)"><div class="d">Oct 31 → Nov 30</div><h3>Cloud off</h3><p>Hosted API stops after Oct 31. User data deleted Nov 30.</p></div>
+  </div>
+  <p class="muted" style="margin-top:4vh;font-size:clamp(13px,1vw,15px)">GitHub repo dates to mid-2024 per public directory listings; the company's exact founding date isn't published.</p>
+  <aside>The arc is short: roughly two years from a hackathon library to a 1.0 that companies used, and then, eight months after 1.0, the hosted product closes. Be careful with the 2024 date: it comes from the repo's creation date, not an official founding date.</aside>
+</section>
+
+<!-- 13 · WHY SHUTDOWN -->
+<section class="slide">
+  <div class="kicker">October 2026</div>
+  <h2>Why did they shut down Tambo Cloud?</h2>
+  <div class="grid g2" style="align-items:start">
+    <div>
+      <ul>
+        <li><b>The models caught up.</b> LLMs got good enough to generate front-end code themselves, much sooner than the founders expected.</li>
+        <li><b>Users said so too.</b> Customers reported changes that made Tambo's approach unnecessary for them.</li>
+        <li><b>Interest ≠ adoption.</b> 11k stars and thousands of trials, but not enough sustained usage to justify the investment.</li>
+        <li><b>A slow decision.</b> They had been exploring other options for about six months.</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h3>The pivot: <span class="grad">Charming</span></h3>
+      <p style="margin-bottom:1.4vh">A collaborative cloud for personal apps built with any AI agent. Many Tambo users were already building personal apps; early Charming users came from that group.</p>
+      <p>The founders say openly they don't have product-market fit yet. Most of the team stayed.</p>
+    </div>
+  </div>
+  <p class="muted" style="margin-top:2vh;font-size:clamp(13px,1vw,15px)">Source: tambo.co/blog/posts/tambo-is-shutting-down (Michael Magan, Oct 1 2026).</p>
+  <aside>This is the most interesting part. The threat to Tambo wasn't a competitor, it was the models themselves. If an agent can just write the dashboard code, a framework that limits it to pre-registered components looks less necessary for many teams. Also a lesson about GitHub stars: they measure curiosity, not paying usage.</aside>
+</section>
+
+<!-- 14 · WHAT REMAINS -->
+<section class="slide">
+  <div class="kicker">After the shutdown</div>
+  <h2>What still works, what doesn't</h2>
+  <div class="grid g3">
+    <div class="card"><span class="pill red">gone</span><h3 style="margin-top:1.4vh">Tambo Cloud</h3><p>Hosted API stopped after Oct 31, 2026. Data deleted Nov 30. No new signups.</p></div>
+    <div class="card"><span class="pill green">still there</span><h3 style="margin-top:1.4vh">Open source</h3><p>SDK and backend stay MIT on GitHub. Self-host with Docker (<code>SELF-HOSTING.md</code>) and your own LLM key.</p></div>
+    <div class="card"><span class="pill">your problem now</span><h3 style="margin-top:1.4vh">Maintenance</h3><p>Self-hosters maintain it themselves. npm packages are being deprecated after the final releases.</p></div>
+  </div>
+  <p class="lead" style="margin-top:4vh">Bottom line: <b>fine to learn from and prototype with</b>. Risky as a new production dependency.</p>
+  <aside>If someone asks "should we use it?": as a dependency, probably not, since nobody maintains it upstream anymore. As a reference architecture, yes; the code is MIT and readable.</aside>
+</section>
+
+<!-- 15 · LANDSCAPE -->
+<section class="slide">
+  <div class="kicker">The landscape</div>
+  <h2>The idea outlived the company</h2>
+  <table>
+    <tr><th></th><th>What it is</th><th>Gen UI with your components</th><th>Status</th></tr>
+    <tr><td><b>Vercel AI SDK</b></td><td>Toolkit for LLM apps; tool results render as React</td><td class="y">Yes, via tool calls</td><td class="y">Active</td></tr>
+    <tr><td><b>CopilotKit</b></td><td>In-app copilots, shared state, gen UI</td><td class="y">Yes</td><td class="y">Active</td></tr>
+    <tr><td><b>assistant-ui</b></td><td>React chat UI primitives</td><td class="y">Tool UIs</td><td class="y">Active</td></tr>
+    <tr><td><b>MCP Apps / Google A2UI</b></td><td>Standards for agents returning UI</td><td class="p">Emerging</td><td class="p">Early</td></tr>
+    <tr><td><b>Tambo</b></td><td>Full stack gen UI toolkit</td><td class="y">Yes</td><td class="n">Self-host only</td></tr>
+  </table>
+  <aside>Tambo's own 1.0 post pointed at MCP Apps, Google's A2UI and Vercel's json-render as signs the industry is moving toward agent-rendered UI. The pattern is becoming a standard feature, which is part of why a standalone company around it got squeezed. Check each project's current status before adopting; this is a snapshot.</aside>
+</section>
+
+<!-- 16 · TAKEAWAYS -->
+<section class="slide">
+  <div class="kicker">Takeaways</div>
+  <h2>What we can take from Tambo</h2>
+  <div class="grid g2">
+    <div class="card"><h3>1 · The pattern is solid</h3><p>Registry of trusted components + schemas + tools. The model chooses, it doesn't invent. Safe, on-brand, testable.</p></div>
+    <div class="card"><h3>2 · Descriptions are prompts</h3><p>Component and tool descriptions decide quality. Treat them like code.</p></div>
+    <div class="card"><h3>3 · Tools reuse our API</h3><p>Browser-side tools call existing endpoints with the user's own session: no new data layer.</p></div>
+    <div class="card"><h3>4 · Own the critical path</h3><p>A hosted dependency can disappear in 30 days. Prefer open source you can run, or keep the pattern behind our own interface.</p></div>
+  </div>
+  <aside>If we want this in a merchant dashboard ("how many beers did I sell yesterday?"), we can build it with an actively maintained library or a thin layer of our own, using the exact same registry-plus-tools pattern shown in the demo.</aside>
+</section>
+
+<!-- 17 · Q&A -->
+<section class="slide">
+  <div class="kicker">Thank you</div>
+  <h1>Questions?</h1>
+  <p class="lead">Demo: <code>demo.html</code> in this repo · open it and ask about the bar.</p>
+  <div style="margin-top:4vh" class="muted">
+    <p style="font-size:clamp(13px,1.1vw,16px);margin:.4vh 0">Sources</p>
+    <ul style="font-size:clamp(13px,1.1vw,16px)">
+      <li>tambo.co/blog/posts/tambo-is-shutting-down — Oct 1, 2026</li>
+      <li>tambo.co/blog/posts/introducing-tambo-generative-ui — Feb 10, 2026</li>
+      <li>github.com/tambo-ai/tambo · docs.tambo.co</li>
+    </ul>
+  </div>
+  <aside>Open the floor. If the demo is asked for again, go back with ← to slide 10.</aside>
+</section>
+
+</div>
+
+<div class="progress" id="progress"></div>
+<div class="brand">Tambo · Generative UI</div>
+<div class="counter" id="counter"></div>
+<div class="help">← → navigate · N notes · F fullscreen</div>
+<div class="notes" id="notes"></div>
+
+<script>
+  const slides = [...document.querySelectorAll(".slide")];
+  const notes = document.getElementById("notes");
+  let i = 0;
+  function go(n){
+    i = Math.max(0, Math.min(slides.length - 1, n));
+    slides.forEach((s, k) => { s.classList.toggle("active", k === i); s.classList.toggle("prev", k < i); });
+    const s = slides[i];
+    const f = s.querySelector("iframe[data-src]"); if (f && !f.src) f.src = f.dataset.src;
+    document.getElementById("counter").textContent = `${i + 1} / ${slides.length}`;
+    document.getElementById("progress").style.width = `${(i + 1) / slides.length * 100}%`;
+    notes.textContent = s.querySelector("aside")?.textContent.trim() || "";
+    history.replaceState(null, "", "#" + (i + 1));
+  }
+  document.addEventListener("keydown", e => {
+    if (e.target.closest("input, textarea")) return;
+    if (["ArrowRight", "PageDown", " "].includes(e.key)) { e.preventDefault(); go(i + 1); }
+    else if (["ArrowLeft", "PageUp"].includes(e.key)) { e.preventDefault(); go(i - 1); }
+    else if (e.key === "Home") go(0);
+    else if (e.key === "End") go(slides.length - 1);
+    else if (e.key.toLowerCase() === "n") notes.classList.toggle("show");
+    else if (e.key.toLowerCase() === "f") document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen();
+  });
+  let tx = null;
+  document.addEventListener("touchstart", e => tx = e.touches[0].clientX, { passive: true });
+  document.addEventListener("touchend", e => { if (tx == null) return; const dx = e.changedTouches[0].clientX - tx;
+    if (Math.abs(dx) > 50) go(i + (dx < 0 ? 1 : -1)); tx = null; });
+  const fromHash = () => go((parseInt(location.hash.slice(1)) || 1) - 1);
+  window.addEventListener("hashchange", fromHash);
+  fromHash();
+</script>
+</body>
+</html>
